@@ -528,7 +528,11 @@ mod tests {
                     .iter()
                     .map(|item| item["effort"].as_str().unwrap())
                     .collect::<Vec<_>>(),
-                ["low", "medium", "high", "xhigh"]
+                if model["slug"] == "gpt-6.1-sol" {
+                    vec!["low", "medium", "high", "xhigh", "max"]
+                } else {
+                    vec!["low", "medium", "high", "xhigh"]
+                }
             );
         }
     }
