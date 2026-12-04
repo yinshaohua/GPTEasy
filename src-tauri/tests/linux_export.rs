@@ -211,9 +211,9 @@ fn linux_export_downgrades_a_corrupt_snapshot_without_guessing_by_name() {
         .export_linux_script(LinuxShell::Bash, &destination, false)
         .expect("export unknown snapshot");
     let script = fs::read_to_string(destination).expect("read exported script");
-    assert!(script.contains("\"description\": \"供应商已发现模型，能力未识别\""));
-    assert!(!script.contains("\"default_reasoning_level\": \"high\""));
-    assert!(!script.contains("\"effort\": \"low\""));
+    assert!(script.contains("\"description\": \"供应商已发现模型，Codex 推理能力未知\""));
+    assert!(script.contains("\"default_reasoning_level\": \"high\""));
+    assert!(script.contains("\"effort\": \"low\""));
     let catalog = exported_model_catalog(&script, "11111111-1111-4111-8111-111111111111");
     for model in catalog["models"].as_array().unwrap() {
         assert_eq!(model["context_window"], 272_000);
@@ -478,9 +478,12 @@ fn dayway_ds_export_preserves_known_capabilities_and_unknown_evidence() {
                 assert_eq!(levels.len(), 1, "{case}");
                 assert_eq!(levels[0]["effort"], "xhigh", "{case}");
                 assert_eq!(entry["default_reasoning_level"], "xhigh", "{case}");
-            } else {
+            } else if case == "known_empty" || case == "conflict" {
                 assert!(levels.is_empty(), "{case}");
                 assert!(entry["default_reasoning_level"].is_null(), "{case}");
+            } else {
+                assert_eq!(levels.len(), 4, "{case}");
+                assert_eq!(entry["default_reasoning_level"], "high", "{case}");
             }
         }
     }

@@ -10,6 +10,7 @@ pub(crate) const DEFAULT_CONTEXT_WINDOW: u64 = 272_000;
 pub(crate) const DEFAULT_MAX_CONTEXT_WINDOW: u64 = 872_000;
 pub(crate) const DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT: u8 = 95;
 pub(crate) const DEFAULT_AUTO_COMPACT_TOKEN_LIMIT: Option<u64> = None;
+const OPENAI_FIVE_EFFORT_MODEL_IDS: &[&str] = &["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
 
 pub(crate) fn context_budget_summary() -> String {
     format!(
@@ -128,7 +129,7 @@ pub(crate) fn render_for_environment(
 fn entry(slug: String, capability: Option<&ReasoningCapability>) -> ModelCatalogEntry {
     let display_name = slug.replace(['-', '_'], " ");
     let (description, default_reasoning_level, supported_reasoning_levels) =
-        capability_fields(capability);
+        capability_fields_for_model(&slug, capability);
     ModelCatalogEntry {
         description,
         display_name,
@@ -164,7 +165,7 @@ fn capability_fields(
     capability: Option<&ReasoningCapability>,
 ) -> (String, Option<String>, Vec<ReasoningLevel>) {
     let Some(capability) = capability else {
-        return ("供应商已发现模型，能力未识别".to_owned(), None, Vec::new());
+        return compatibility_effort_fields("供应商已发现模型，Codex 推理能力未知");
     };
     match capability.state {
         CapabilityState::KnownNonEmpty => (
@@ -187,23 +188,54 @@ fn capability_fields(
             None,
             Vec::new(),
         ),
-        CapabilityState::NotFound => (
-            FALLBACK_DESCRIPTION.to_owned(),
-            Some("high".to_owned()),
-            ["low", "medium", "high", "xhigh"]
-                .map(|effort| ReasoningLevel {
-                    effort: effort.to_owned(),
-                    description: format!("GPTEasy 兼容档位 {effort}（供应商未验证）"),
-                })
-                .to_vec(),
-        ),
-        CapabilityState::ProbeFailed => (
-            "供应商已发现模型，Codex 元数据探测失败".to_owned(),
-            None,
-            Vec::new(),
+        CapabilityState::NotFound => compatibility_effort_fields(FALLBACK_DESCRIPTION),
+        CapabilityState::ProbeFailed => compatibility_effort_fields(
+            "供应商已发现模型，Codex 元数据探测失败；使用未验证兼容档位",
         ),
         CapabilityState::Conflict => ("推理能力来源冲突，未生成档位".to_owned(), None, Vec::new()),
     }
+}
+
+fn compatibility_effort_fields(description: &str) -> (String, Option<String>, Vec<ReasoningLevel>) {
+    (
+        description.to_owned(),
+        Some("high".to_owned()),
+        ["low", "medium", "high", "xhigh"]
+            .map(|effort| ReasoningLevel {
+                effort: effort.to_owned(),
+                description: format!("GPTEasy OpenAI-compatible {effort} effort (unverified)"),
+            })
+            .to_vec(),
+    )
+}
+
+fn capability_fields_for_model(
+    model_id: &str,
+    capability: Option<&ReasoningCapability>,
+) -> (String, Option<String>, Vec<ReasoningLevel>) {
+    // Most unrecognized models use the generic OpenAI-compatible range. These exact
+    // OpenAI models have a documented additional `max` option. Explicit empty/conflicting
+    // metadata remains authoritative.
+    if OPENAI_FIVE_EFFORT_MODEL_IDS.contains(&model_id)
+        && capability.is_none_or(|value| {
+            matches!(
+                value.state,
+                CapabilityState::NotFound | CapabilityState::ProbeFailed
+            )
+        })
+    {
+        return (
+            "OpenAI documented reasoning-effort compatibility profile".to_owned(),
+            Some("high".to_owned()),
+            ["low", "medium", "high", "xhigh", "max"]
+                .map(|effort| ReasoningLevel {
+                    effort: effort.to_owned(),
+                    description: format!("OpenAI-supported {effort} reasoning effort"),
+                })
+                .to_vec(),
+        );
+    }
+    capability_fields(capability)
 }
 
 #[cfg(test)]
@@ -241,6 +273,77 @@ mod tests {
                 Some(&serde_json::Value::Null)
             );
         }
+    }
+
+    #[test]
+    fn unknown_models_expose_compatibility_efforts_across_all_environments() {
+        for environment in ["native", "wsl", "linux"] {
+            let bytes = render_for_environment(
+                &[
+                    "vendor-model-a".into(),
+                    "gpt-6.2-sol".into(),
+                    "gpt-6.2-astra".into(),
+                    "gpt-6.1-sol".into(),
+                ],
+                "vendor-model-a",
+                None,
+                environment,
+            )
+            .expect("catalog");
+            let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+            for model_id in [
+                "vendor-model-a",
+                "gpt-6.2-sol",
+                "gpt-6.2-astra",
+                "gpt-6.1-sol",
+            ] {
+                let model = value["models"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["slug"] == model_id)
+                    .expect("model entry");
+                let efforts = model["supported_reasoning_levels"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|item| item["effort"].as_str().unwrap())
+                    .collect::<Vec<_>>();
+                if OPENAI_FIVE_EFFORT_MODEL_IDS.contains(&model_id) {
+                    assert_eq!(
+                        efforts,
+                        ["low", "medium", "high", "xhigh", "max"],
+                        "{model_id}"
+                    );
+                } else {
+                    assert_eq!(efforts, ["low", "medium", "high", "xhigh"], "{model_id}");
+                }
+                assert_eq!(model["default_reasoning_level"], "high", "{model_id}");
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_no_effort_capability_remains_empty() {
+        let snapshot = snapshot(vec![CodexModelMetadata {
+            model_id: "no-reasoning-model".to_owned(),
+            state: CapabilityState::KnownEmpty,
+            default_reasoning_effort: None,
+            supported_reasoning_efforts: Vec::new(),
+            source: CapabilitySource::CodexBuiltin,
+            source_id: "codex.model/list".to_owned(),
+        }]);
+        let bytes = render_with_snapshot(
+            &["no-reasoning-model".to_owned()],
+            "no-reasoning-model",
+            Some(&snapshot),
+        )
+        .expect("catalog");
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(
+            value["models"][0]["supported_reasoning_levels"],
+            serde_json::json!([])
+        );
     }
 
     #[test]
@@ -319,19 +422,22 @@ mod tests {
     }
 
     #[test]
-    fn unknown_models_are_listed_without_capability_claims() {
+    fn unknown_models_are_listed_with_unverified_compatibility_efforts() {
         let bytes = render(&["vendor-model".to_owned()], "vendor-model").expect("json");
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("catalog");
         let model = &value["models"][0];
         assert_eq!(model["slug"], "vendor-model");
-        assert_eq!(model["description"], "供应商已发现模型，能力未识别");
-        assert!(
+        assert_eq!(model["description"], "供应商已发现模型，Codex 推理能力未知");
+        assert_eq!(model["default_reasoning_level"], "high");
+        assert_eq!(
             model["supported_reasoning_levels"]
                 .as_array()
                 .unwrap()
-                .is_empty()
+                .iter()
+                .map(|item| item["effort"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["low", "medium", "high", "xhigh"]
         );
-        assert!(model["default_reasoning_level"].is_null());
     }
 
     #[test]
@@ -414,14 +520,16 @@ mod tests {
         .expect("json");
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("catalog");
         for model in value["models"].as_array().expect("models") {
-            assert!(model["default_reasoning_level"].is_null());
-            assert!(
+            assert_eq!(model["default_reasoning_level"], "high");
+            assert_eq!(
                 model["supported_reasoning_levels"]
                     .as_array()
                     .expect("levels")
-                    .is_empty()
+                    .iter()
+                    .map(|item| item["effort"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                ["low", "medium", "high", "xhigh"]
             );
-            assert_eq!(model["description"], "供应商已发现模型，能力未识别");
         }
     }
 
@@ -472,11 +580,14 @@ mod tests {
             render_with_snapshot(&["gpt-6.1-sol".to_owned()], "gpt-6.1-sol", Some(&snapshot))
                 .expect("json");
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("catalog");
-        assert!(
+        assert_eq!(
             value["models"][0]["supported_reasoning_levels"]
                 .as_array()
                 .expect("levels")
-                .is_empty()
+                .iter()
+                .map(|item| item["effort"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["low", "medium", "high", "xhigh", "max"]
         );
     }
 
@@ -501,7 +612,7 @@ mod tests {
     }
 
     #[test]
-    fn model_names_never_create_reasoning_capabilities() {
+    fn unknown_models_get_unverified_efforts_without_name_inference() {
         let bytes = render_with_snapshot(
             &[
                 "DeepSeek-R1".to_owned(),
@@ -514,12 +625,13 @@ mod tests {
         .expect("json");
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("catalog");
         for model in value["models"].as_array().expect("models") {
-            assert!(model["default_reasoning_level"].is_null());
-            assert!(
+            assert_eq!(model["default_reasoning_level"], "high");
+            assert_eq!(
                 model["supported_reasoning_levels"]
                     .as_array()
-                    .expect("levels")
-                    .is_empty()
+                    .unwrap()
+                    .len(),
+                4
             );
         }
     }

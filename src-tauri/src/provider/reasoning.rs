@@ -148,7 +148,7 @@ pub(crate) fn for_provider(provider_name: &str, base_url: &str) -> ReasoningSele
 }
 
 pub(crate) fn is_valid_effort(effort: &str) -> bool {
-    matches!(effort, "low" | "medium" | "high" | "xhigh")
+    matches!(effort, "low" | "medium" | "high" | "xhigh" | "max")
 }
 
 pub(crate) fn audit_details(

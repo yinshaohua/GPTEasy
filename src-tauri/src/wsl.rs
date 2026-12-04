@@ -4597,14 +4597,15 @@ mod tests {
                 .iter()
                 .find(|model| model["slug"] == model_id)
                 .expect("model entry");
-            assert!(model["default_reasoning_level"].is_null());
-            assert!(
+            assert_eq!(model["default_reasoning_level"], "high");
+            assert_eq!(
                 model["supported_reasoning_levels"]
                     .as_array()
-                    .expect("levels")
-                    .is_empty()
+                    .unwrap()
+                    .len(),
+                4
             );
-            assert_eq!(model["description"], "供应商已发现模型，能力未识别");
+            assert_eq!(model["description"], "供应商已发现模型，Codex 推理能力未知");
             assert_eq!(model["context_window"], 272_000);
             assert_eq!(model["max_context_window"], 872_000);
             assert_eq!(model["effective_context_window_percent"], 95);

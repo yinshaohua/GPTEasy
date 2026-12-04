@@ -4,7 +4,7 @@ status: accepted
 
 # 解耦思考强度生效值与 Codex 可选范围
 
-> 2026-11-18 修订：完整探测后精确模型未找到时，不再生成空列表；以 [ADR-0052](0052-refresh-reasoning-capabilities.md) 的兼容策略和刷新流程为准。
+> 2026-12-04 修订：模型目录的能力未知、NotFound 或探测失败时，按 [ADR-0052](0052-refresh-reasoning-capabilities.md) 提供清晰标记的通用兼容档位；三个明确登记的 OpenAI 模型另提供 `max`。这些档位只影响 Codex 选择器，不构成供应商接受该值的验证。
 
 此前 GPTEasy 曾为已识别的模型按模型家族生成固定的 `low`、`medium`、`high` 三档，并把结果写入 Codex 模型目录的 `supported_reasoning_levels`。该目录通过 `model_catalog_json` 被 Codex 读取，因此这项生成逻辑不只是描述默认值，还会改变 Codex 模型选择器可见的思考强度范围。
 
@@ -15,7 +15,7 @@ status: accepted
 
 本 ADR 的实现已落地。真实 Codex 选择器 UAT 和真实 DeepSeek Responses 请求仍属于独立验收，不在本次源码/schema 证据中宣称通过。
 
-Codex 0.157.1 的 schema 验证记录见 [`docs/evidence/codex-model-catalog-contract-2026-09-27.md`](../evidence/codex-model-catalog-contract-2026-09-27.md)。当前实现采用完整 catalog 条目、`default_reasoning_level: null` 和 `supported_reasoning_levels: []`，语义是能力未知并匹配 Codex 未知模型 fallback，不是“无限制”标记。
+Codex 0.157.1 的 schema 验证记录见 [`docs/evidence/codex-model-catalog-contract-2026-09-27.md`](../evidence/codex-model-catalog-contract-2026-09-27.md)。当前实现采用完整 catalog 条目。明确能力为空或证据冲突时使用 `default_reasoning_level: null` 和 `supported_reasoning_levels: []`；能力未知时按 ADR-0052 输出标记为未经供应商验证的兼容档位。
 
 ## 决策
 
@@ -26,12 +26,12 @@ GPTEasy 生成的 Codex 模型目录不得再根据模型家族无条件伪造 `
 模型目录中的 `supported_reasoning_levels` 必须遵循 Codex 当前版本要求的目录契约：
 
 - 如果 Codex 明确要求该字段存在，则使用 Codex 官方允许的“不收窄选择范围”的表示；
-- 如果当前 Codex 版本没有这种表示，则 GPTEasy 不得继续伪造供应商模型的完整能力范围，应优先移除 GPTEasy 对该字段的自定义覆盖，并让 Codex 使用其自身模型元数据和默认行为；
+- 如果当前 Codex 版本没有这种表示，则 GPTEasy 不得把猜测的档位描述成已验证能力；能力未知时可按 ADR-0052 写入明确标记的兼容档位，供 Codex 选择器显示；
 - 不得使用空数组作为“无限制”的隐含约定，除非当前 Codex 版本的官方 schema 明确规定空数组具有该语义；
-- 不得把 `/models` 返回结果、模型名称或供应商名称当作推理能力证据；
-- 不得为了让默认值 `high` 能写入而补造 `supported_reasoning_levels`。
+- 不得把 `/models` 返回结果、模型名称或供应商名称当作已验证的推理能力证据；
+- 不得为了让默认值 `high` 能写入而补造或缩窄已知能力；ADR-0052 的未知能力兼容档位必须与精确探测结果区分，并明确说明未经供应商验证。
 
-实现必须先针对项目实际捆绑的 Codex 版本验证目录 schema 和选择器行为，再选择具体序列化方案。当前已按 Codex CLI 0.157.1 的 schema 使用完整条目、`default_reasoning_level: null` 和 `supported_reasoning_levels: []`；不能仅凭字段名称推断“省略字段”或“空数组”一定代表不限制。
+实现必须先针对项目实际捆绑的 Codex 版本验证目录 schema 和选择器行为，再选择具体序列化方案。当前已按 Codex CLI 0.157.1 的 schema 使用完整条目；明确无档位时使用 `default_reasoning_level: null` 和 `supported_reasoning_levels: []`。能力未知时使用 ADR-0052 定义且明确标记为兼容策略的档位列表。不能仅凭字段名称推断“省略字段”或“空数组”一定代表不限制。
 
 ### 根级配置只表达当前实际生效强度
 
@@ -78,8 +78,8 @@ DeepSeek 的 `max` 不能在 GPTEasy 中被当作 OpenAI `high` 的默认替代�
 
 ### 未知模型与模型切换
 
-- 未知模型仍可进入当前供应商目录，但不能仅凭模型 ID 声明推理档位；
-- 模型 ID 包含 `gpt`、`deepseek`、`claude` 等字符串不构成官方能力证据；
+- 未知模型仍可进入当前供应商目录；能力数据缺失时，目录按 ADR-0052 提供明确标记为未经供应商验证的通用兼容档位，以便用户在 Codex 中选择；
+- 通用档位不构成供应商能力证据。模型 ID 包含 `gpt`、`deepseek`、`claude` 等字符串本身不构成官方能力证据；仅 ADR-0052 列出的精确 OpenAI 模型 ID 使用额外的 OpenAI 档位兼容配置；
 - 用户在 Codex 中切换模型后，GPTEasy 写入的根级 `model_reasoning_effort` 不应被解释为已为新模型自动完成官方映射；
 - 如果 Codex 将该根级值应用于新模型，而新模型不接受该值，错误应由 Codex/供应商返回并可诊断；后续若需要按模型切换自动重算，必须另行设计模型级配置生命周期；
 - GPTEasy 不得因为无法确认新模型能力而偷偷收窄选择器范围。
