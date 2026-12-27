@@ -13,7 +13,7 @@
     "pretest:layout": "npm run build:preview",
     "test:layout": "playwright test -c playwright.config.ts",
     "prepreview:browser": "npm run build:preview",
-    "preview:browser": "vite preview --host 127.0.0.1 --port 1422",
+    "preview:browser": "vite preview --host 127.0.0.1 --port 15022",
     "acceptance": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-acceptance-gate.ps1",
     "acceptance:linux-wsl": "pwsh -NoProfile -File scripts/run-linux-wsl-acceptance-gate.ps1 -Mode Full",
     "acceptance:linux-wsl:automated": "pwsh -NoProfile -File scripts/run-linux-wsl-acceptance-gate.ps1 -Mode Automated",
