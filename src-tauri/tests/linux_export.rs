@@ -124,14 +124,14 @@ fn bash_and_zsh_exports_embed_the_same_static_reasoning_snapshot() {
         "Alpha Provider",
         "https://alpha.example/v1",
         "alpha-secret-key",
-        "gpt-6.1-sol",
+        "gpt-6.3-astra",
         1,
     );
     fixture.insert_model_catalog(
         "11111111-1111-4111-8111-111111111111",
-        &["gpt-6.1-sol", "provider-only"],
+        &["gpt-6.3-astra", "provider-only"],
         Some(
-            r#"{"schemaVersion":1,"targetEnvironment":"native","codexVersion":"0.160.1","executableFingerprint":"sha256:test","observedAtEpochSeconds":1,"status":"complete","models":[{"modelId":"gpt-6.1-sol","state":"known_non_empty","defaultReasoningEffort":"medium","supportedReasoningEfforts":["low","medium","xhigh"],"source":"codex_builtin","sourceId":"codex.model/list"},{"modelId":"provider-only","state":"not_found","defaultReasoningEffort":null,"supportedReasoningEfforts":[],"source":"codex_builtin","sourceId":"codex.model/list"}]}"#,
+            r#"{"schemaVersion":1,"targetEnvironment":"native","codexVersion":"0.160.1","executableFingerprint":"sha256:test","observedAtEpochSeconds":1,"status":"complete","models":[{"modelId":"gpt-6.3-astra","state":"known_non_empty","defaultReasoningEffort":"medium","supportedReasoningEfforts":["low","medium","high","xhigh","max"],"source":"codex_builtin","sourceId":"codex.model/list"},{"modelId":"provider-only","state":"not_found","defaultReasoningEffort":null,"supportedReasoningEfforts":[],"source":"codex_builtin","sourceId":"codex.model/list"}]}"#,
         ),
     );
 
@@ -152,8 +152,9 @@ fn bash_and_zsh_exports_embed_the_same_static_reasoning_snapshot() {
         assert!(script.contains("GPTEASY_TEST_DAEMON_REFRESH_DEADLINE_SECONDS:-75"));
         assert!(script.contains("gpteasy__model_catalog_snapshot_schema='1'"));
         let catalog = exported_model_catalog(script, "11111111-1111-4111-8111-111111111111");
-        assert_eq!(catalog["models"].as_array().unwrap().len(), 2);
-        for model in catalog["models"].as_array().unwrap() {
+        let models = catalog["models"].as_array().expect("models");
+        assert_eq!(models.len(), 2);
+        for model in models {
             assert_eq!(model["context_window"], 272_000);
             assert_eq!(model["max_context_window"], 872_000);
             assert_eq!(model["effective_context_window_percent"], 95);
@@ -162,13 +163,29 @@ fn bash_and_zsh_exports_embed_the_same_static_reasoning_snapshot() {
                 Some(&serde_json::Value::Null)
             );
         }
-        assert!(script.contains("\"slug\": \"gpt-6.1-sol\""));
-        assert!(script.contains("\"default_reasoning_level\": \"medium\""));
-        assert!(script.contains("\"effort\": \"xhigh\""));
-        assert!(script.contains("\"slug\": \"provider-only\""));
-        assert!(
-            script.contains("未识别精确模型；使用 GPTEasy OpenAI 兼容档位 v1，非供应商能力声明")
+        let gpt = models
+            .iter()
+            .find(|model| model["slug"] == "gpt-6.3-astra")
+            .expect("GPT-6.3 model");
+        assert_eq!(gpt["default_reasoning_level"], "medium");
+        assert_eq!(
+            gpt["supported_reasoning_levels"]
+                .as_array()
+                .expect("reasoning levels")
+                .iter()
+                .map(|level| level["effort"].as_str().expect("effort"))
+                .collect::<Vec<_>>(),
+            ["low", "medium", "high", "xhigh", "max"]
         );
+        let fallback = models
+            .iter()
+            .find(|model| model["slug"] == "provider-only")
+            .expect("provider-only model");
+        assert_eq!(
+            fallback["description"],
+            "未识别精确模型；使用 GPTEasy OpenAI 兼容档位 v1，非供应商能力声明"
+        );
+        assert!(script.contains("^(low|medium|high|xhigh|max)$"));
         assert!(!script.contains("app-server --stdio"));
         assert!(!script.contains("model-list"));
     }

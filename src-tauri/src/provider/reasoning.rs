@@ -395,6 +395,16 @@ mod tests {
     }
 
     #[test]
+    fn gpt_63_max_effort_is_valid_without_changing_default_mapping() {
+        assert!(is_valid_effort("max"));
+        assert!(!is_valid_effort("maximum"));
+        assert_eq!(
+            for_base_url("https://api.openai.com/v1").effort.as_deref(),
+            Some("high")
+        );
+    }
+
+    #[test]
     fn audit_details_are_safe_and_distinguish_mapping_and_restart_state() {
         let context = ReasoningAuditContext::new(
             "provider-id-with-secret".to_owned(),

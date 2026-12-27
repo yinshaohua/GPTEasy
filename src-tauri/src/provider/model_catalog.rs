@@ -503,6 +503,44 @@ mod tests {
     }
 
     #[test]
+    fn gpt_63_catalog_keeps_all_codex_declared_efforts_including_max() {
+        let metadata = CodexModelMetadata {
+            model_id: "gpt-6.3-astra".to_owned(),
+            state: CapabilityState::KnownNonEmpty,
+            default_reasoning_effort: Some("high".to_owned()),
+            supported_reasoning_efforts: vec![
+                "low".to_owned(),
+                "medium".to_owned(),
+                "high".to_owned(),
+                "xhigh".to_owned(),
+                "max".to_owned(),
+            ],
+            source: CapabilitySource::CodexBuiltin,
+            source_id: "codex.model/list".to_owned(),
+        };
+        let bytes = render_with_snapshot(
+            &["gpt-6.3-astra".to_owned()],
+            "gpt-6.3-astra",
+            Some(&snapshot(vec![metadata])),
+        )
+        .expect("catalog");
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        let model = &value["models"][0];
+
+        assert_eq!(model["slug"], "gpt-6.3-astra");
+        assert_eq!(model["default_reasoning_level"], "high");
+        assert_eq!(
+            model["supported_reasoning_levels"]
+                .as_array()
+                .expect("levels")
+                .iter()
+                .map(|level| level["effort"].as_str().expect("effort"))
+                .collect::<Vec<_>>(),
+            ["low", "medium", "high", "xhigh", "max"]
+        );
+    }
+
+    #[test]
     fn partial_snapshot_downgrades_every_model_instead_of_mixing_trust() {
         let snapshot = snapshot(vec![CodexModelMetadata {
             model_id: "gpt-6.1-sol".to_owned(),

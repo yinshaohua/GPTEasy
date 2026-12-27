@@ -539,7 +539,7 @@ gpteasy__schema_v1_is_valid() {
             value = line
             sub(/^model_reasoning_effort = "/, "", value)
             sub(/"$/, "", value)
-            if (value !~ /^(low|medium|high|xhigh)$/) { invalid = 1 }
+            if (value !~ /^(low|medium|high|xhigh|max)$/) { invalid = 1 }
             reasoning_count += 1
             next
         }

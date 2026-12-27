@@ -5394,6 +5394,23 @@ model_providers.{provider_id}.requires_openai_auth = true\n\
     }
 
     #[test]
+    fn wsl_managed_config_accepts_gpt_63_max_reasoning_effort() {
+        let provider_id = "22222222-2222-4222-8222-222222222222";
+        let config = String::from_utf8(schema_v1_config(provider_id, "shell-export"))
+            .expect("utf8")
+            .replace(
+                "model = \"model-a\"\n",
+                "model = \"gpt-6.3-astra\"\nmodel_reasoning_effort = \"max\"\n",
+            )
+            .into_bytes();
+
+        assert!(matches!(
+            inspect_actual_managed_state(Some(&config), Some(b"secret")),
+            ActualManagedState::Current { model, .. } if model == "gpt-6.3-astra"
+        ));
+    }
+
+    #[test]
     fn schema_v1_with_an_unknown_managed_line_is_a_management_conflict() {
         let provider_id = "22222222-2222-4222-8222-222222222222";
         for unknown_line in [

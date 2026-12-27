@@ -1039,6 +1039,26 @@ mod tests {
     }
 
     #[test]
+    fn model_metadata_preserves_gpt_63_max_effort() {
+        let metadata = parse_model_metadata(
+            "gpt-6.3-astra",
+            &json!({
+                "model": "gpt-6.3-astra",
+                "defaultReasoningEffort": "high",
+                "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"]
+            }),
+        )
+        .expect("GPT-6.3 Astra metadata");
+
+        assert_eq!(metadata.model_id, "gpt-6.3-astra");
+        assert_eq!(metadata.default_reasoning_effort.as_deref(), Some("high"));
+        assert_eq!(
+            metadata.supported_reasoning_efforts,
+            ["low", "medium", "high", "xhigh", "max"]
+        );
+    }
+
+    #[test]
     fn snapshot_cache_requires_matching_version_and_executable_fingerprint() {
         let snapshot = CodexMetadataSnapshot {
             schema_version: SNAPSHOT_SCHEMA_VERSION,
